@@ -256,6 +256,7 @@ class App:
         self.panes = [Pane("INTERNAL", internal), Pane("EXTERNAL", external)]
         self.active = 0
         self.message = "Tab switches panes. F5/c copies, F6/m moves, Space tags, q quits."
+        self.touched = set()      # hub folders that received models this session
         for p in self.panes:
             p.refresh()
 
@@ -396,6 +397,8 @@ class App:
                 done += 1
             except (RuntimeError, OSError) as e:
                 failed.append(f"{pretty(t)}: {e}")
+        if done:
+            self.touched.add(dst.root)
         src.tagged.clear()
         src.refresh()
         dst.refresh()
@@ -463,9 +466,28 @@ def main():
     def run(stdscr):
         curses.curs_set(0)
         stdscr.keypad(True)
-        App(stdscr, internal, external).run()
+        app = App(stdscr, internal, external)
+        app.run()
+        return app
 
-    curses.wrapper(run)
+    app = curses.wrapper(run)
+    if app is not None:
+        print_exit_notice(app.touched)
+
+
+def print_exit_notice(touched):
+    if not touched:
+        return
+    print()
+    print("Thank you for using Bynar Relay.")
+    for hub in sorted(touched):
+        cache_root = hub.parent if hub.name == "hub" else hub
+        print(f"Your new repo is at {cache_root}")
+    print()
+    print("You will need to update Unsloth Studio to see this new repo: open its")
+    print("model folder settings and add the path above. (Unsloth Studio does not")
+    print("read HF_HOME from your shell, so changing that variable won't do it.)")
+    print()
 
 
 if __name__ == "__main__":
