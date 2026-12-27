@@ -26,7 +26,15 @@ import sys
 from pathlib import Path
 
 DEFAULT_INTERNAL = Path.home() / ".cache" / "huggingface" / "hub"
-VOLUMES = Path("/Volumes")
+_USER = os.environ.get("USER") or Path.home().name
+# Where external drives appear: macOS /Volumes; Linux desktop automounts
+# (/media/<user>, /run/media/<user>) and manual mounts (/mnt).
+VOLUME_ROOTS = [
+    Path("/Volumes"),
+    Path("/media") / _USER,
+    Path("/run/media") / _USER,
+    Path("/mnt"),
+]
 SKIP_VOLUMES = {"Macintosh HD", "Time Machine", ".timemachine"}
 # Where a hub folder usually lives on an external drive, relative to the volume.
 CANDIDATE_SUBPATHS = ["huggingface-cache/hub", "hub", "huggingface/hub"]
@@ -86,16 +94,19 @@ def nearest_existing(path):
 def find_external_hubs():
     """Hub folders on attached volumes (not the internal disk, not Time Machine)."""
     found = []
-    if not VOLUMES.is_dir():
-        return found
-    for vol in sorted(VOLUMES.iterdir()):
-        if vol.name in SKIP_VOLUMES or vol.is_symlink() or not vol.is_dir():
+    seen = set()
+    for root in VOLUME_ROOTS:
+        if not root.is_dir():
             continue
-        for sub in CANDIDATE_SUBPATHS:
-            hub = vol / sub
-            if hub.is_dir():
-                found.append(hub)
-                break
+        for vol in sorted(root.iterdir()):
+            if vol.name in SKIP_VOLUMES or vol.is_symlink() or not vol.is_dir():
+                continue
+            for sub in CANDIDATE_SUBPATHS:
+                hub = vol / sub
+                if hub.is_dir() and hub not in seen:
+                    seen.add(hub)
+                    found.append(hub)
+                    break
     return found
 
 

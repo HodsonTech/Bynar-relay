@@ -10,7 +10,7 @@ The Next Generation* ("11001001").
 
 ## Requirements
 
-- macOS or Linux with Python 3 (uses only the standard library: `curses`, `pathlib`, `shutil`)
+- macOS or Linux (x86-64 or ARM) with Python 3.9 or newer. Standard library only: `curses`, `pathlib`, `shutil`.
 - A real terminal (it won't run with output piped)
 
 ## Run
@@ -23,8 +23,9 @@ python3 bynar_relay.py --internal ~/.cache/huggingface/hub --external /Volumes/S
 
 - **Left pane** defaults to `~/.cache/huggingface/hub`.
 - **Right pane** defaults to the first Hugging Face hub folder found on an attached
-  volume (looks for `huggingface-cache/hub`, `hub`, or `huggingface/hub`, skipping
-  Macintosh HD and Time Machine). Press F2 to point either pane somewhere else.
+  volume. It searches `/Volumes` (macOS), `/media/<user>` and `/run/media/<user>`
+  (Linux desktop automounts), and `/mnt`, looking for `huggingface-cache/hub`,
+  `hub`, or `huggingface/hub`. It skips Macintosh HD and Time Machine. Press F2 to point either pane somewhere else.
 
 ## Keys
 
