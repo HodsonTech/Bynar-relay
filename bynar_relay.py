@@ -77,18 +77,20 @@ def tree_size(path):
 
 
 def manifest(path):
-    """Map of relative path -> (kind, size-or-target) for exact comparison."""
+    """Map of relative path -> what the file resolves to (kind, size, or broken).
+    Symlinks are followed, so a copy that dereferences blobs compares equal."""
     out = {}
     for root, dirs, files in os.walk(path):
         for name in dirs + files:
             full = os.path.join(root, name)
             rel = os.path.relpath(full, path)
-            if os.path.islink(full):
-                out[rel] = ("link", os.readlink(full))
-            elif os.path.isdir(full):
+            real = os.path.realpath(full)
+            if os.path.isdir(real):
                 out[rel] = ("dir", None)
+            elif os.path.isfile(real):
+                out[rel] = ("file", os.path.getsize(real))
             else:
-                out[rel] = ("file", os.path.getsize(full))
+                out[rel] = ("broken", os.readlink(full) if os.path.islink(full) else None)
     return out
 
 
@@ -154,6 +156,19 @@ def copy_verified(src, dst_hub):
     if tmp.exists():
         shutil.rmtree(tmp)
     shutil.copytree(src, tmp, symlinks=True)
+    # Blobs may point into a shared store elsewhere in the hub; the copy must
+    # carry the real contents so the destination works on its own.
+    blobs_src, blobs_tmp = src / "blobs", tmp / "blobs"
+    if blobs_src.is_dir():
+        for name in os.listdir(blobs_src):
+            if (blobs_src / name).is_symlink():
+                real = os.path.realpath(blobs_src / name)
+                if not os.path.isfile(real):
+                    shutil.rmtree(tmp)
+                    raise RuntimeError(f"{pretty(src)}: blob {name} is missing; nothing copied")
+                staged = blobs_tmp / (name + ".materialize")
+                shutil.copyfile(real, staged)
+                os.replace(staged, blobs_tmp / name)
     if manifest(src) != manifest(tmp):
         shutil.rmtree(tmp)
         raise RuntimeError(f"verification failed for {pretty(src)}; nothing removed")
