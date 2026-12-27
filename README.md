@@ -1,0 +1,61 @@
+# Bynar Relay
+
+A two-pane, Norton Commander-style browser for Hugging Face model caches.
+The left pane is your internal hub folder, the right pane is a secondary
+folder (usually on an external drive). Browse both as trees and copy or move
+whole models between them.
+
+Named after the Bynars, who copied the Enterprise's computer in *Star Trek:
+The Next Generation* ("11001001").
+
+## Requirements
+
+- macOS or Linux with Python 3 (uses only the standard library: `curses`, `pathlib`, `shutil`)
+- A real terminal (it won't run with output piped)
+
+## Run
+
+```sh
+python3 bynar_relay.py
+python3 bynar_relay.py --external /Volumes/SomeDrive/huggingface-cache
+python3 bynar_relay.py --internal ~/.cache/huggingface/hub --external /Volumes/SomeDrive/hub
+```
+
+- **Left pane** defaults to `~/.cache/huggingface/hub`.
+- **Right pane** defaults to the first Hugging Face hub folder found on an attached
+  volume (looks for `huggingface-cache/hub`, `hub`, or `huggingface/hub`, skipping
+  Macintosh HD and Time Machine). Press F2 to point either pane somewhere else.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| Up / Down, PgUp / PgDn | move cursor |
+| Enter or Right | expand folder |
+| Left | collapse folder, or go up to the parent |
+| Tab | switch panes |
+| Space | tag a model (tagged models are used instead of the cursor's model) |
+| F5 or `c` | copy to the other pane |
+| F6 or `m` | move to the other pane (copy, verify, then delete the original) |
+| F2 or `p` | change this pane's folder |
+| `r` | refresh |
+| `q` or F10 | quit |
+
+Every transfer asks for confirmation and checks free space first.
+
+## Safety
+
+- A copy is written to `<model>.partial` and compared file-by-file with the
+  source (names, sizes, symlink targets). It is renamed into place only after
+  the comparison matches.
+- A move deletes the original only after that verified copy succeeds.
+- If an identical model is already at the destination, it is skipped. If a
+  *different* model with the same name is there, the transfer refuses and
+  leaves it alone.
+- Symlinks are copied as symlinks, so `snapshots/` keeps pointing at `blobs/`.
+
+## Hugging Face note
+
+Hugging Face tools find models through `HF_HOME` or the default cache folder.
+If you move models out of the folder your tools read from, they will stop
+seeing them. Check your shell profile for `HF_HOME` before moving anything.
