@@ -13,13 +13,23 @@ The Next Generation* ("11001001").
 - macOS or Linux (x86-64 or ARM) with Python 3.9 or newer. Standard library only: `curses`, `pathlib`, `shutil`.
 - A real terminal (it won't run with output piped)
 
-## Run
+## Install
 
 ```sh
-python3 bynar_relay.py
-python3 bynar_relay.py --external /Volumes/SomeDrive/huggingface-cache
-python3 bynar_relay.py --internal ~/.cache/huggingface/hub --external /Volumes/SomeDrive/hub
+./packaging/install.sh
 ```
+
+This builds a single file and installs it as `bynartui` in `~/.local/bin`.
+Then run it from any terminal:
+
+```sh
+bynartui
+bynartui --external "/Volumes/SomeDrive/huggingface-cache"
+bynartui --internal ~/.cache/huggingface/hub --external /Volumes/SomeDrive/hub
+```
+
+Re-run the install script after you update the code. To run without installing:
+`python3 bynar_relay.py`.
 
 - **Left pane** defaults to `~/.cache/huggingface/hub`.
 - **Right pane** defaults to the first Hugging Face hub folder found on an attached
