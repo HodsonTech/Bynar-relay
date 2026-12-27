@@ -91,28 +91,41 @@ def nearest_existing(path):
     return p
 
 
-def find_external_hubs():
-    """Hub folders on attached volumes (not the internal disk, not Time Machine)."""
-    found = []
-    seen = set()
+def list_volumes():
+    """Attached external volumes (not the internal disk, not Time Machine)."""
+    vols = []
     for root in VOLUME_ROOTS:
         if not root.is_dir():
             continue
         for vol in sorted(root.iterdir()):
             if vol.name in SKIP_VOLUMES or vol.is_symlink() or not vol.is_dir():
                 continue
-            for sub in CANDIDATE_SUBPATHS:
-                hub = vol / sub
-                if hub.is_dir() and hub not in seen:
-                    seen.add(hub)
-                    found.append(hub)
-                    break
+            vols.append(vol)
+    return vols
+
+
+def find_external_hubs():
+    """Existing hub folders on attached volumes."""
+    found = []
+    for vol in list_volumes():
+        for sub in CANDIDATE_SUBPATHS:
+            hub = vol / sub
+            if hub.is_dir():
+                found.append(hub)
+                break
     return found
 
 
+def is_volume_root(path):
+    return any(path.parent == root for root in VOLUME_ROOTS)
+
+
 def normalize_hub(path):
-    """Accept either a hub folder or the cache folder that contains hub/."""
+    """Accept a hub folder, the cache folder that contains hub/, or a bare
+    volume (new cache goes in <volume>/huggingface-cache/hub)."""
     path = path.expanduser()
+    if is_volume_root(path):
+        return path / "huggingface-cache" / "hub"
     if path.name != "hub" and (path / "hub").is_dir():
         return path / "hub"
     return path
@@ -333,9 +346,18 @@ class App:
     # ---- actions -------------------------------------------------------
 
     def change_path(self):
-        found = find_external_hubs()
-        hint = f" (found: {found[0]})" if found and self.cur is self.panes[1] else ""
-        answer = self.prompt(f"Folder for {self.cur.label}{hint}:", str(found[0]) if found and self.cur is self.panes[1] else "")
+        default = ""
+        if self.cur is self.panes[1]:
+            found = find_external_hubs()
+            vols = list_volumes()
+            if found:
+                default = str(found[0])
+            elif vols:
+                default = str(vols[0] / "huggingface-cache" / "hub")
+        label = f"Folder for {self.cur.label}"
+        if default:
+            label += f" [Enter = {default}]"
+        answer = self.prompt(label + ":", default)
         if not answer:
             self.message = "Path unchanged."
             return

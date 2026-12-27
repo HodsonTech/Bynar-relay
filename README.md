@@ -26,6 +26,9 @@ python3 bynar_relay.py --internal ~/.cache/huggingface/hub --external /Volumes/S
   volume. It searches `/Volumes` (macOS), `/media/<user>` and `/run/media/<user>`
   (Linux desktop automounts), and `/mnt`, looking for `huggingface-cache/hub`,
   `hub`, or `huggingface/hub`. It skips Macintosh HD and Time Machine. Press F2 to point either pane somewhere else.
+  If the drive has no cache yet, F2 suggests `<drive>/huggingface-cache/hub`,
+  and that folder is created on the first copy. Typing a bare drive path also
+  uses that location.
 
 ## Keys
 
