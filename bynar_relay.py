@@ -201,15 +201,19 @@ def transfer_model(src_hub, dst_hub, name, move):
 # --------------------------------------------------------------------------
 
 class Pane:
+    """One hub folder, listed through the Hugging Face cache API: models show
+    by repo name (e.g. Org/Name), and expanding one shows its files."""
+
     def __init__(self, label, root):
         self.label = label
         self.root = Path(root) if root else None
         self.expanded = set()
-        self.tagged = set()       # model directories tagged with Space
+        self.tagged = set()       # model folders tagged with Space
         self.rows = []            # (path, depth, is_dir)
+        self.labels = {}          # path -> text shown in the list
+        self.repos = {}           # model folder path -> cache repo info
         self.cursor = 0
         self.top = 0
-        self._sizes = {}
 
     def set_root(self, root):
         self.root = root
@@ -218,43 +222,54 @@ class Pane:
         self.cursor = self.top = 0
         self.refresh()
 
-    def children(self, d):
-        try:
-            entries = list(os.scandir(d))
-        except OSError:
-            return []
-        entries.sort(key=lambda e: (not (e.is_dir(follow_symlinks=False)), e.name.lower()))
-        return [Path(e.path) for e in entries]
-
     def refresh(self):
-        self._sizes.clear()
         self.rows = []
+        self.labels = {}
+        self.repos = {}
         if self.root and self.root.is_dir():
-            def walk(d, depth):
-                for c in self.children(d):
-                    isdir = c.is_dir() and not c.is_symlink()
-                    self.rows.append((c, depth, isdir))
-                    if isdir and c in self.expanded:
-                        walk(c, depth + 1)
-            walk(self.root, 0)
+            try:
+                info = scan_cache_dir(self.root)
+            except Exception:
+                info = None
+            for repo in sorted(info.repos if info else [], key=lambda r: r.repo_id.lower()):
+                rp = Path(repo.repo_path)
+                self.repos[rp] = repo
+                label = repo.repo_id
+                if repo.repo_type != "model":
+                    label += f"  [{repo.repo_type}]"
+                if missing_weights(repo):
+                    label += "  (incomplete)"
+                self.labels[rp] = label
+                self.rows.append((rp, 0, True))
+                if rp in self.expanded:
+                    for fp, name in repo_files(repo):
+                        self.labels[fp] = name
+                        self.rows.append((fp, 1, False))
         self.cursor = min(self.cursor, max(len(self.rows) - 1, 0))
 
     def current(self):
         return self.rows[self.cursor] if self.rows else None
 
+    def name_of(self, path):
+        return self.labels.get(path, path.name)
+
     def model_of(self, path):
-        """The models--* folder that contains path, or None."""
+        """The model folder that contains path, or None."""
+        if path in self.repos:
+            return path
         if not self.root:
             return None
-        parts = path.relative_to(self.root).parts
+        try:
+            parts = path.relative_to(self.root).parts
+        except ValueError:
+            return None
         if parts and parts[0].startswith("models--"):
             return self.root / parts[0]
         return None
 
     def size_of(self, model_dir):
-        if model_dir not in self._sizes:
-            self._sizes[model_dir] = tree_size(model_dir)
-        return self._sizes[model_dir]
+        repo = self.repos.get(model_dir)
+        return repo.size_on_disk if repo else tree_size(model_dir)
 
     def toggle_expand(self, path):
         if path in self.expanded:
@@ -272,7 +287,6 @@ class Pane:
             self.expanded.discard(path)
             self.refresh()
             return
-        # jump to parent row
         for i in range(self.cursor - 1, -1, -1):
             if self.rows[i][1] < depth:
                 self.cursor = i
@@ -287,6 +301,18 @@ class Pane:
             return []
         m = self.model_of(row[0])
         return [m] if m else []
+
+
+def repo_files(repo):
+    """(path, name) for each file in the repo's main revision (or the newest)."""
+    rev = repo.refs.get("main") or max(repo.revisions, key=lambda r: r.last_modified, default=None)
+    if rev is None:
+        return []
+    out = []
+    for f in rev.files:
+        rel = f.file_path.relative_to(rev.snapshot_path)
+        out.append((f.file_path, str(rel)))
+    return sorted(out, key=lambda x: x[1].lower())
 
 
 # --------------------------------------------------------------------------
@@ -376,10 +402,10 @@ class App:
                 path, depth, isdir = p.rows[idx]
                 marker = ("v " if path in p.expanded else "> ") if isdir else "  "
                 tag = "*" if path in p.tagged else " "
-                model = p.model_of(path)
-                size = human(p.size_of(path)) if model is not None and model == path else ""
-                text = f"{tag}{'  ' * depth}{marker}{path.name}"
-                line = f"{text:<{max(inner_w - 12, 1)}}{size:>12}"[:inner_w]
+                size = human(p.size_of(path)) if path in p.repos else ""
+                text = f"{tag}{'  ' * depth}{marker}{p.name_of(path)}"
+                name_w = max(inner_w - 13, 1)
+                line = f"{text[:name_w]:<{name_w}} {size:>12}"[:inner_w]
                 if i == self.active and idx == p.cursor:
                     attr = curses.color_pair(P_SELECT)
                 elif path in p.tagged:
@@ -393,7 +419,7 @@ class App:
             free = ""
             if p.root and p.root.exists():
                 free = f"free {human(shutil.disk_usage(p.root).free)}"
-            left = p.rows[p.cursor][0].name if p.rows else ""
+            left = p.name_of(p.rows[p.cursor][0]) if p.rows else ""
             room = max(inner_w - len(free) - 2, 0)
             info = (" " + left)[:room].ljust(room) + " " + free if free else " " + left
             self._put(y1 - 1, inner_x, info[:inner_w].ljust(inner_w), inner_w,
