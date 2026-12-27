@@ -387,25 +387,32 @@ class App:
     # ---- prompts -------------------------------------------------------
 
     def prompt(self, text, default=""):
+        """Line prompt on the message row. Enter accepts (or the default),
+        Escape cancels and returns None, Backspace edits."""
         h, w = self.scr.getmaxyx()
-        self._put(h - 2, 0, (text + " ").ljust(w)[:w - 1], w - 1, curses.A_REVERSE)
-        self.scr.move(h - 2, min(len(text) + 1, w - 2))
-        curses.echo()
+        buf = []
         curses.curs_set(1)
         try:
-            raw = self.scr.getstr(h - 2, min(len(text) + 1, w - 2), max(w - len(text) - 3, 1))
-        except curses.error:
-            raw = b""
+            while True:
+                line = text + " " + "".join(buf)
+                self._put(h - 2, 0, line.ljust(w)[:w - 1], w - 1, curses.A_REVERSE)
+                self.scr.move(h - 2, min(len(line), w - 2))
+                self.scr.refresh()
+                ch = self.scr.getch()
+                if ch == 27:
+                    return None
+                if ch in (10, 13, curses.KEY_ENTER):
+                    return "".join(buf).strip() or default
+                if ch in (curses.KEY_BACKSPACE, 127, 8):
+                    if buf:
+                        buf.pop()
+                elif 32 <= ch < 127:
+                    buf.append(chr(ch))
         finally:
-            curses.noecho()
             curses.curs_set(0)
-        answer = raw.decode(errors="replace").strip()
-        return answer or default
 
     def confirm(self, text):
-        return self.prompt(text + " [y/N]").lower().startswith("y")
-
-    # ---- actions -------------------------------------------------------
+        return (self.prompt(text + " [y/N]") or "").lower().startswith("y")
 
     def change_path(self):
         default = ""
@@ -420,8 +427,14 @@ class App:
         if default:
             label += f" [Enter = {default}]"
         answer = self.prompt(label + ":", default)
+        if answer is None:
+            self.message = "Cancelled."
+            return
         if not answer:
             self.message = "Path unchanged."
+            return
+        if any(ord(c) < 32 for c in answer):
+            self.message = "That path has control characters in it. Unchanged."
             return
         self.cur.set_root(normalize_hub(Path(answer)))
         self.message = f"{self.cur.label} now shows {self.cur.root}"
@@ -528,6 +541,7 @@ def main():
     def run(stdscr):
         curses.curs_set(0)
         stdscr.keypad(True)
+        curses.set_escdelay(25)
         app = App(stdscr, internal, external)
         app.run()
         return app
