@@ -59,3 +59,7 @@ Every transfer asks for confirmation and checks free space first.
 Hugging Face tools find models through `HF_HOME` or the default cache folder.
 If you move models out of the folder your tools read from, they will stop
 seeing them. Check your shell profile for `HF_HOME` before moving anything.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
