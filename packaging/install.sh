@@ -19,6 +19,11 @@ TARGET="$BIN_DIR/bynartui"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/bynartui.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 
+if ! python3 -c "import huggingface_hub" 2>/dev/null; then
+    echo "bynartui needs huggingface_hub. Install it with: pip3 install huggingface_hub" >&2
+    exit 1
+fi
+
 cp "$SRC" "$STAGE/bynar_relay.py"
 python3 -m zipapp "$STAGE" \
     --main "bynar_relay:main" \

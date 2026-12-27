@@ -25,6 +25,11 @@ import shutil
 import sys
 from pathlib import Path
 
+try:
+    from huggingface_hub import scan_cache_dir
+except ImportError:  # main() prints a friendly message instead
+    scan_cache_dir = None
+
 DEFAULT_INTERNAL = Path.home() / ".cache" / "huggingface" / "hub"
 _USER = os.environ.get("USER") or Path.home().name
 # Where external drives appear: macOS /Volumes; Linux desktop automounts
@@ -154,6 +159,41 @@ def copy_verified(src, dst_hub):
         raise RuntimeError(f"verification failed for {pretty(src)}; nothing removed")
     os.rename(tmp, dst)
     return "copied"
+
+
+def cache_repo(hub, name):
+    """The Hugging Face cache's view of one model folder, or None."""
+    for repo in scan_cache_dir(hub).repos:
+        if Path(repo.repo_path).name == name:
+            return repo
+    return None
+
+
+def missing_weights(repo):
+    """Files whose blob is absent (dangling symlinks)."""
+    return sorted({f.file_name for rev in repo.revisions
+                   for f in rev.files if not f.blob_path.exists()})
+
+
+def transfer_model(src_hub, dst_hub, name, move):
+    """Copy one whole model, using the Hugging Face cache as the authority.
+    Refuses incomplete models; removes the original only after the cache
+    confirms a complete copy; removes it through the cache's own delete."""
+    repo = cache_repo(src_hub, name)
+    if repo is None:
+        raise RuntimeError("the Hugging Face cache cannot read this model (files missing?); nothing copied")
+    gone = missing_weights(repo)
+    if gone:
+        raise RuntimeError(f"{len(gone)} file(s) missing on the source (e.g. {gone[0]}); nothing copied")
+    hashes = {rv.commit_hash for rv in repo.revisions}
+    result = copy_verified(Path(repo.repo_path), dst_hub)
+    copied = cache_repo(dst_hub, name)
+    if (copied is None or missing_weights(copied)
+            or {rv.commit_hash for rv in copied.revisions} != hashes):
+        raise RuntimeError("the cache does not see a complete copy at the destination; original kept")
+    if move:
+        scan_cache_dir(src_hub).delete_revisions(*hashes).execute()
+    return result
 
 
 # --------------------------------------------------------------------------
@@ -465,9 +505,7 @@ class App:
             self.message = f"{verb} {pretty(t)} ..."
             self.draw()
             try:
-                copy_verified(t, dst.root)  # 'copied' or 'skipped' (identical already there)
-                if move:
-                    shutil.rmtree(t)
+                transfer_model(src.root, dst.root, t.name, move)
                 done += 1
             except (RuntimeError, OSError) as e:
                 failed.append(f"{pretty(t)}: {e}")
@@ -528,8 +566,10 @@ def main():
                     help="secondary hub folder (default: first one found on /Volumes)")
     args = ap.parse_args()
 
+    if scan_cache_dir is None:
+        sys.exit("bynartui needs huggingface_hub. Install it with: pip3 install huggingface_hub")
     if not sys.stdin.isatty():
-        sys.exit("Bynar Relay needs an interactive terminal.")
+        sys.exit("bynartui needs an interactive terminal.")
 
     internal = normalize_hub(args.internal)
     if args.external:

@@ -10,7 +10,8 @@ The Next Generation* ("11001001").
 
 ## Requirements
 
-- macOS or Linux (x86-64 or ARM) with Python 3.9 or newer. Standard library only: `curses`, `pathlib`, `shutil`.
+- macOS or Linux (x86-64 or ARM) with Python 3.9 or newer.
+- `huggingface_hub` (`pip3 install huggingface_hub`). Moves and deletes go through its cache API.
 - A real terminal (it won't run with output piped)
 
 ## Install
