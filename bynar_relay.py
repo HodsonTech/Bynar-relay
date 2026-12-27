@@ -39,6 +39,9 @@ SKIP_VOLUMES = {"Macintosh HD", "Time Machine", ".timemachine"}
 # Where a hub folder usually lives on an external drive, relative to the volume.
 CANDIDATE_SUBPATHS = ["huggingface-cache/hub", "hub", "huggingface/hub"]
 
+# Norton Commander palette: color pair ids
+P_TEXT, P_BORDER, P_HEAD, P_SELECT, P_MENU, P_KEYNUM, P_KEYLBL = range(1, 8)
+
 
 # --------------------------------------------------------------------------
 # helpers
@@ -270,22 +273,58 @@ class App:
 
     # ---- drawing -------------------------------------------------------
 
+    def init_colors(self):
+        if not curses.has_colors():
+            return
+        curses.start_color()
+        blue, cyan, yellow = curses.COLOR_BLUE, curses.COLOR_CYAN, curses.COLOR_YELLOW
+        white, black = curses.COLOR_WHITE, curses.COLOR_BLACK
+        curses.init_pair(P_TEXT, white, blue)
+        curses.init_pair(P_BORDER, cyan, blue)
+        curses.init_pair(P_HEAD, yellow, blue)
+        curses.init_pair(P_SELECT, black, cyan)
+        curses.init_pair(P_MENU, black, cyan)
+        curses.init_pair(P_KEYNUM, black, cyan)
+        curses.init_pair(P_KEYLBL, white, black)
+
+    def _box(self, y0, x0, y1, x1, title, active):
+        w = x1 - x0 + 1
+        border = curses.color_pair(P_BORDER) | curses.A_BOLD
+        self._put(y0, x0, "\u2554" + "\u2550" * (w - 2) + "\u2557", w, border)
+        for y in range(y0 + 1, y1):
+            self._put(y, x0, "\u2551", 1, border)
+            self._put(y, x1, "\u2551", 1, border)
+        self._put(y1, x0, "\u255a" + "\u2550" * (w - 2) + "\u255d", w, border)
+        label = f" {title} "[:max(w - 6, 0)]
+        attr = (curses.color_pair(P_HEAD) | curses.A_BOLD) if active else curses.color_pair(P_TEXT)
+        self._put(y0, x0 + 2, label, len(label), attr)
+
     def draw(self):
         scr = self.scr
         scr.erase()
         h, w = scr.getmaxyx()
+        if h < 8 or w < 40:
+            self._put(0, 0, "Terminal too small", w - 1)
+            scr.refresh()
+            return
         half = w // 2
-        body = max(h - 4, 1)
+        y0, y1 = 1, h - 3
+        # menu bar
+        self._put(0, 0, " Bynar Relay".ljust(w)[:w - 1], w - 1, curses.color_pair(P_MENU))
         for i, p in enumerate(self.panes):
             x0 = 0 if i == 0 else half
-            width = half if i == 0 else w - half
-            free = ""
-            if p.root and p.root.exists():
-                free = f"  free {human(shutil.disk_usage(p.root).free)}"
-            title = f" {p.label}: {p.root or '(no folder - press F2)'}{free} "
-            self._put(0, x0, title.ljust(width)[:width - 1], width - 1,
-                      curses.A_REVERSE if i == self.active else curses.A_BOLD)
-            # keep cursor visible
+            x1 = half - 1 if i == 0 else w - 1
+            inner_x = x0 + 1
+            inner_w = x1 - x0 - 1
+            title = f"{p.label}: {p.root or '(no folder - press F2)'}"
+            self._box(y0, x0, y1, x1, title, i == self.active)
+            # column header
+            head = "Name".ljust(max(inner_w - 12, 1)) + "Size".rjust(12)
+            self._put(y0 + 1, inner_x, head[:inner_w], inner_w,
+                      curses.color_pair(P_HEAD) | curses.A_BOLD)
+            # list area
+            list_top = y0 + 2
+            body = max(y1 - 1 - list_top, 1)
             if p.cursor < p.top:
                 p.top = p.cursor
             if p.cursor >= p.top + body:
@@ -297,24 +336,46 @@ class App:
                 path, depth, isdir = p.rows[idx]
                 marker = ("v " if path in p.expanded else "> ") if isdir else "  "
                 tag = "*" if path in p.tagged else " "
-                size = ""
                 model = p.model_of(path)
-                if model is not None and model == path:
-                    size = human(p.size_of(path))
+                size = human(p.size_of(path)) if model is not None and model == path else ""
                 text = f"{tag}{'  ' * depth}{marker}{path.name}"
-                line = f"{text:<{max(width - 14, 10)}}{size:>12}"
-                attr = 0
+                line = f"{text:<{max(inner_w - 12, 1)}}{size:>12}"[:inner_w]
                 if i == self.active and idx == p.cursor:
-                    attr = curses.A_REVERSE
+                    attr = curses.color_pair(P_SELECT)
+                elif path in p.tagged:
+                    attr = curses.color_pair(P_HEAD) | curses.A_BOLD
                 elif isdir:
-                    attr = curses.A_BOLD
-                self._put(1 + r, x0, line, width - 1, attr)
-        for y in range(1, h - 2):
-            self._put(y, half - 1, "|", 1)
-        status = self.message
-        self._put(h - 2, 0, status.ljust(w)[:w - 1], w - 1, curses.A_REVERSE)
-        help_line = "Tab switch  Enter open  Space tag  F5/c copy  F6/m move  F2/p path  r refresh  q quit"
-        self._put(h - 1, 0, help_line[:w - 1], w - 1)
+                    attr = curses.color_pair(P_TEXT) | curses.A_BOLD
+                else:
+                    attr = curses.color_pair(P_TEXT)
+                self._put(list_top + r, inner_x, line.ljust(inner_w), inner_w, attr)
+            # info line inside the bottom of the pane
+            free = ""
+            if p.root and p.root.exists():
+                free = f"free {human(shutil.disk_usage(p.root).free)}"
+            left = p.rows[p.cursor][0].name if p.rows else ""
+            room = max(inner_w - len(free) - 2, 0)
+            info = (" " + left)[:room].ljust(room) + " " + free if free else " " + left
+            self._put(y1 - 1, inner_x, info[:inner_w].ljust(inner_w), inner_w,
+                      curses.color_pair(P_HEAD) | curses.A_BOLD)
+        # message line
+        self._put(h - 2, 0, self.message.ljust(w)[:w - 1], w - 1,
+                  curses.color_pair(P_HEAD) | curses.A_BOLD)
+        # function-key bar
+        keys = [("2", "Path"), ("5", "Copy"), ("6", "Move"), ("Spc", "Tag"),
+                ("r", "Refresh"), ("10", "Quit")]
+        x = 0
+        for num, label in keys:
+            if x >= w - 1:
+                break
+            self._put(h - 1, x, num, len(num), curses.color_pair(P_KEYNUM))
+            x += len(num)
+            seg = label.ljust(max(8 - len(num), len(label)))
+            self._put(h - 1, x, seg, len(seg), curses.color_pair(P_KEYLBL))
+            x += len(seg)
+        self._put(h - 1, x, " " * max(w - x - 1, 0), max(w - x - 1, 0),
+                  curses.color_pair(P_KEYLBL))
+        scr.bkgd(" ", curses.color_pair(P_TEXT))
         scr.refresh()
 
     def _put(self, y, x, text, width, attr=0):
@@ -407,6 +468,7 @@ class App:
     # ---- main loop -----------------------------------------------------
 
     def run(self):
+        self.init_colors()
         while True:
             self.draw()
             ch = self.scr.getch()
