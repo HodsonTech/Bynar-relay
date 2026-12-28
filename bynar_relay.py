@@ -69,6 +69,7 @@ def save_notes():
 
 # Norton Commander palette: color pair ids
 P_TEXT, P_BORDER, P_HEAD, P_SELECT, P_MENU, P_KEYNUM, P_KEYLBL, P_CURSOR = range(1, 9)
+P_FLAG_N, P_FLAG_BANG, P_FLAG_EQ, P_FLAG_G, P_FLAG_M, P_FLAG_S = range(9, 15)
 
 
 # --------------------------------------------------------------------------
@@ -250,6 +251,7 @@ class Pane:
         self.rows = []            # (path, depth, is_dir)
         self.labels = {}          # path -> text shown in the list
         self.repos = {}           # model folder path -> cache repo info
+        self.flags = {}           # model folder path -> flag info
         self.cursor = 0
         self.top = 0
 
@@ -264,6 +266,7 @@ class Pane:
         self.rows = []
         self.labels = {}
         self.repos = {}
+        self.flags = {}
         if self.root and self.root.is_dir():
             try:
                 info = scan_cache_dir(self.root)
@@ -277,9 +280,12 @@ class Pane:
                     label += f"  -- {NOTES[repo.repo_id]}"
                 if repo.repo_type != "model":
                     label += f"  [{repo.repo_type}]"
-                if missing_weights(repo):
-                    label += "  (incomplete)"
                 self.labels[rp] = label
+                self.flags[rp] = {
+                    "repo_id": repo.repo_id,
+                    "incomplete": bool(missing_weights(repo)),
+                    "fmt": model_format(repo),
+                }
                 self.rows.append((rp, 0, True))
                 if rp in self.expanded:
                     for fp, name in repo_files(repo):
@@ -343,6 +349,18 @@ class Pane:
         return [m] if m else []
 
 
+def model_format(repo):
+    """G = GGUF, M = MLX (by name), S = safetensors, '' = unknown."""
+    names = [f.file_name for rev in repo.revisions for f in rev.files]
+    if any(n.endswith(".gguf") for n in names):
+        return "G"
+    if "mlx" in repo.repo_id.lower():
+        return "M"
+    if any(n.endswith(".safetensors") for n in names):
+        return "S"
+    return ""
+
+
 def repo_files(repo):
     """(path, name) for each file in the repo's main revision (or the newest)."""
     rev = repo.refs.get("main") or max(repo.revisions, key=lambda r: r.last_modified, default=None)
@@ -393,6 +411,16 @@ class App:
         curses.init_pair(P_KEYNUM, black, cyan)
         curses.init_pair(P_KEYLBL, white, black)
         curses.init_pair(P_CURSOR, white, white)  # solid white block cursor
+        # flag cells: dark letter on a bright background (bright colors when available)
+        bright = curses.COLORS >= 16
+        def col(base, hi):
+            return hi if bright else base
+        curses.init_pair(P_FLAG_N, black, col(yellow, 11))     # post-it
+        curses.init_pair(P_FLAG_BANG, white, col(curses.COLOR_RED, 9))
+        curses.init_pair(P_FLAG_EQ, black, col(cyan, 14))
+        curses.init_pair(P_FLAG_G, black, col(curses.COLOR_GREEN, 10))
+        curses.init_pair(P_FLAG_M, black, col(curses.COLOR_MAGENTA, 13))
+        curses.init_pair(P_FLAG_S, black, col(white, 15))
 
     def _box(self, y0, x0, y1, x1, title, active):
         w = x1 - x0 + 1
@@ -426,12 +454,14 @@ class App:
             title = f"{p.label}: {p.root or '(no folder - press F2)'}"
             self._box(y0, x0, y1, x1, title, i == self.active)
             # column header
-            # rows start: tag, flag, gap, arrow, gap, then the name at column 5
-            head = ("     Name").ljust(max(inner_w - 12, 1)) + "Size".rjust(12)
+            # rows: tag, then flag columns (! = ≡ format N), a gap, arrow, then the name
+            head = ("        Name").ljust(max(inner_w - 12, 1)) + "Size".rjust(12)
             self._put(y0 + 1, inner_x, head[:inner_w], inner_w,
                       curses.color_pair(P_HEAD) | curses.A_BOLD)
             # list area
             list_top = y0 + 2
+            other = self.panes[1 - i]
+            other_ids = {rp_repo.repo_id for rp_repo in other.repos.values()}
             body = max(y1 - 1 - list_top, 1)
             if p.cursor < p.top:
                 p.top = p.cursor
@@ -445,7 +475,7 @@ class App:
                 marker = ("v " if path in p.expanded else "> ") if isdir else "  "
                 tag = "*" if path in p.tagged else " "
                 size = human(p.size_of(path)) if path in p.repos else ""
-                text = f"{tag}  {'  ' * depth}{marker}{p.name_of(path)}"
+                text = f"{tag}     {'  ' * depth}{marker}{p.name_of(path)}"
                 name_w = max(inner_w - 13, 1)
                 line = f"{text[:name_w]:<{name_w}} {size:>12}"[:inner_w]
                 if i == self.active and idx == p.cursor:
@@ -457,12 +487,20 @@ class App:
                 else:
                     attr = curses.color_pair(P_TEXT)
                 self._put(list_top + r, inner_x, line.ljust(inner_w), inner_w, attr)
-                repo = p.repos.get(path)
-                if repo is not None and NOTES.get(repo.repo_id):
-                    # yellow "post-it" flag: marks models that have a note
-                    flag_attr = attr if attr == curses.color_pair(P_SELECT) else (
-                        curses.color_pair(P_HEAD) | curses.A_BOLD)
-                    self._put(list_top + r, inner_x + 1, "N", 1, flag_attr)
+                info = p.flags.get(path)
+                if info is not None:
+                    cells = []
+                    if info["incomplete"]:
+                        cells.append((1, "!", P_FLAG_BANG))
+                    if info["repo_id"] in other_ids:
+                        cells.append((2, "\u2261", P_FLAG_EQ))
+                    if info["fmt"]:
+                        cells.append((3, info["fmt"], {"G": P_FLAG_G, "M": P_FLAG_M, "S": P_FLAG_S}[info["fmt"]]))
+                    if NOTES.get(info["repo_id"]):
+                        cells.append((4, "N", P_FLAG_N))
+                    for col, ch, pair in cells:
+                        self._put(list_top + r, inner_x + col, ch, 1,
+                                  curses.color_pair(pair) | curses.A_BOLD)
             # info line inside the bottom of the pane
             free = ""
             if p.root and p.root.exists():

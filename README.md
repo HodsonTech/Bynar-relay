@@ -64,6 +64,19 @@ Re-run the install script after you update the code. To run without installing:
 
 Every transfer asks for confirmation and checks free space first.
 
+## Flags
+
+Each model row has a column of flags before its name, in this order:
+
+| Column | Flag | Meaning |
+| --- | --- | --- |
+| 1 | `!` (red) | incomplete: weight files are missing, so it can't be moved |
+| 2 | `≡` (cyan) | an identical model exists in the other pane |
+| 3 | `G` / `M` / `S` | format: GGUF, MLX (from the name), or safetensors |
+| 4 | `N` (yellow) | the model has a note |
+
+Tagged models show `*` in the first column.
+
 ## Notes
 
 Press `n` on a model to open a note editor over the pane, for a short note such as `new, lightweight, MoE, 145 tok/s`. Press F2 to save or Esc to cancel.
