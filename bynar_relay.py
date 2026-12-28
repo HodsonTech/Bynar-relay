@@ -208,6 +208,15 @@ def cache_repo(hub, name):
     return None
 
 
+WEIGHT_SUFFIXES = (".safetensors", ".gguf", ".bin", ".pt", ".npz")
+
+
+def has_weights(repo):
+    """True if any file in the repo looks like model weights."""
+    return any(f.file_name.endswith(WEIGHT_SUFFIXES)
+               for rev in repo.revisions for f in rev.files)
+
+
 def missing_weights(repo):
     """Files whose blob is absent (dangling symlinks)."""
     return sorted({f.file_name for rev in repo.revisions
@@ -221,6 +230,8 @@ def transfer_model(src_hub, dst_hub, name, move):
     repo = cache_repo(src_hub, name)
     if repo is None:
         raise RuntimeError("the Hugging Face cache cannot read this model (files missing?); nothing copied")
+    if not has_weights(repo):
+        raise RuntimeError("no weight files in this model (looks incomplete); nothing copied")
     gone = missing_weights(repo)
     if gone:
         raise RuntimeError(f"{len(gone)} file(s) missing on the source (e.g. {gone[0]}); nothing copied")
@@ -283,7 +294,7 @@ class Pane:
                 self.labels[rp] = label
                 self.flags[rp] = {
                     "repo_id": repo.repo_id,
-                    "incomplete": bool(missing_weights(repo)),
+                    "incomplete": bool(missing_weights(repo)) or not has_weights(repo),
                     "fmt": model_format(repo),
                 }
                 self.rows.append((rp, 0, True))
@@ -362,7 +373,7 @@ def model_format(repo):
 
 
 FLAG_LEGEND = [
-    "!   INCOMPLETE: weight files are missing, so it can't be moved",
+    "!   INCOMPLETE: weight files are missing or not fully downloaded",
     "\u2261   SAME MODEL is also in the other pane",
     "G   GGUF format",
     "M   MLX format (name contains mlx)",
