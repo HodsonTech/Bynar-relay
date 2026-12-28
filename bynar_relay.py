@@ -68,7 +68,7 @@ def save_notes():
 
 
 # Norton Commander palette: color pair ids
-P_TEXT, P_BORDER, P_HEAD, P_SELECT, P_MENU, P_KEYNUM, P_KEYLBL = range(1, 8)
+P_TEXT, P_BORDER, P_HEAD, P_SELECT, P_MENU, P_KEYNUM, P_KEYLBL, P_CURSOR = range(1, 9)
 
 
 # --------------------------------------------------------------------------
@@ -392,6 +392,7 @@ class App:
         curses.init_pair(P_MENU, black, cyan)
         curses.init_pair(P_KEYNUM, black, cyan)
         curses.init_pair(P_KEYLBL, white, black)
+        curses.init_pair(P_CURSOR, white, white)  # solid white block cursor
 
     def _box(self, y0, x0, y1, x1, title, active):
         w = x1 - x0 + 1
@@ -519,6 +520,18 @@ class App:
 
     def confirm(self, text):
         return (self.prompt(text + " [y/N]") or "").lower().startswith("y")
+
+    def _sweep(self, frame):
+        """Solid white block sliding across three dots on the message row."""
+        h, w = self.scr.getmaxyx()
+        x = w - 10
+        pos = (0, 1, 2, 1)[frame % 4]
+        for k in range(3):
+            if k == pos:
+                self._put(h - 2, x + k * 2, " ", 1, curses.color_pair(P_CURSOR))
+            else:
+                self._put(h - 2, x + k * 2, ".", 1,
+                          curses.color_pair(P_HEAD) | curses.A_BOLD)
 
     def delete_models(self):
         p = self.cur
@@ -699,15 +712,17 @@ class App:
         # Copy in a worker thread so the screen can keep animating.
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
-        track = ["[]..", ".[].", "..[]", ".[]."]
         frame = 0
         while thread.is_alive():
             i = progress["i"]
-            self.message = (f"{verb} {i + 1}/{len(targets)} {pretty(targets[i])}  "
-                            f"{track[frame % len(track)]}  (size not reported while copying)")
+            h, w = self.scr.getmaxyx()
+            text = f"{verb} {i + 1}/{len(targets)} {pretty(targets[i])}"
+            self.message = text[:max(w - 14, 10)]
             self.draw()
+            self._sweep(frame)
+            self.scr.refresh()
             frame += 1
-            time.sleep(0.15)
+            time.sleep(0.12)
         thread.join()
         done, failed = result["done"], result["failed"]
         if done:
