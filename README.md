@@ -12,6 +12,8 @@ The left pane is your internal hub folder, the right pane is a secondary
 folder (usually on an external drive). Browse both as trees and copy or move
 whole models between them.
 
+![Bynar Relay: two panes of Hugging Face models](docs/screenshot.png)
+
 ## Requirements
 
 - macOS or Linux (x86-64 or ARM) with Python 3.9 or newer.
