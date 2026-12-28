@@ -20,6 +20,7 @@ Keys:
 
 import argparse
 import curses
+import json
 import os
 import shutil
 import sys
@@ -43,6 +44,25 @@ VOLUME_ROOTS = [
 SKIP_VOLUMES = {"Macintosh HD", "Time Machine", ".timemachine"}
 # Where a hub folder usually lives on an external drive, relative to the volume.
 CANDIDATE_SUBPATHS = ["huggingface-cache/hub", "hub", "huggingface/hub"]
+
+# Short human notes per model (repo id -> note), kept outside the HF cache.
+NOTES_PATH = Path.home() / ".config" / "bynar-relay" / "notes.json"
+NOTES = {}
+
+
+def load_notes():
+    try:
+        data = json.loads(NOTES_PATH.read_text())
+        NOTES.clear()
+        NOTES.update({str(k): str(v) for k, v in data.items()})
+    except (OSError, ValueError):
+        NOTES.clear()
+
+
+def save_notes():
+    NOTES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    NOTES_PATH.write_text(json.dumps(NOTES, indent=2, sort_keys=True) + "\n")
+
 
 # Norton Commander palette: color pair ids
 P_TEXT, P_BORDER, P_HEAD, P_SELECT, P_MENU, P_KEYNUM, P_KEYLBL = range(1, 8)
@@ -250,6 +270,8 @@ class Pane:
                 rp = Path(repo.repo_path)
                 self.repos[rp] = repo
                 label = repo.repo_id
+                if NOTES.get(repo.repo_id):
+                    label += f"  -- {NOTES[repo.repo_id]}"
                 if repo.repo_type != "model":
                     label += f"  [{repo.repo_type}]"
                 if missing_weights(repo):
@@ -443,7 +465,7 @@ class App:
         self._put(h - 2, 0, self.message.ljust(w)[:w - 1], w - 1,
                   curses.color_pair(P_HEAD) | curses.A_BOLD)
         # function-key bar
-        keys = [("2", "Path"), ("5", "Copy"), ("6", "Move"), ("Spc", "Tag"),
+        keys = [("2", "Path"), ("4", "Note"), ("5", "Copy"), ("6", "Move"), ("Spc", "Tag"),
                 ("r", "Refresh"), ("10", "Quit")]
         x = 0
         for num, label in keys:
@@ -467,11 +489,11 @@ class App:
 
     # ---- prompts -------------------------------------------------------
 
-    def prompt(self, text, default=""):
+    def prompt(self, text, default="", initial=""):
         """Line prompt on the message row. Enter accepts (or the default),
         Escape cancels and returns None, Backspace edits."""
         h, w = self.scr.getmaxyx()
-        buf = []
+        buf = list(initial)
         curses.curs_set(1)
         try:
             while True:
@@ -494,6 +516,32 @@ class App:
 
     def confirm(self, text):
         return (self.prompt(text + " [y/N]") or "").lower().startswith("y")
+
+    def edit_note(self):
+        p = self.cur
+        row = p.current()
+        model = p.model_of(row[0]) if row else None
+        repo = p.repos.get(model) if model else None
+        if repo is None:
+            self.message = "Move the cursor onto a model to add a note."
+            return
+        existing = NOTES.get(repo.repo_id, "")
+        answer = self.prompt(f"Note for {repo.repo_id} (blank clears):", "", initial=existing)
+        if answer is None:
+            self.message = "Cancelled."
+            return
+        if answer:
+            NOTES[repo.repo_id] = answer
+            self.message = f"Note saved for {repo.repo_id}."
+        else:
+            NOTES.pop(repo.repo_id, None)
+            self.message = f"Note cleared for {repo.repo_id}."
+        try:
+            save_notes()
+        except OSError as e:
+            self.message = f"Could not save notes: {e}"
+        for pane in self.panes:
+            pane.refresh()
 
     def change_path(self):
         default = ""
@@ -588,6 +636,8 @@ class App:
                 m = p.model_of(row[0]) if row else None
                 if m is not None:
                     p.tagged.symmetric_difference_update({m})
+            elif ch in (ord("n"), curses.KEY_F4):
+                self.edit_note()
             elif ch in (curses.KEY_F2, ord("p")):
                 self.change_path()
             elif ch in (curses.KEY_F5, ord("c")):
@@ -607,6 +657,7 @@ def main():
                     help="secondary hub folder (default: first one found on /Volumes)")
     args = ap.parse_args()
 
+    load_notes()
     if scan_cache_dir is None:
         sys.exit("bynartui needs huggingface_hub. Install it with: pip3 install huggingface_hub")
     if not sys.stdin.isatty():

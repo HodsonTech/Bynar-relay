@@ -62,6 +62,14 @@ Re-run the install script after you update the code. To run without installing:
 
 Every transfer asks for confirmation and checks free space first.
 
+## Notes
+
+Press `n` on a model to add a short note, such as `new, lightweight, MoE, 145 tok/s`.
+The note shows after the model name. Notes are saved to
+`~/.config/bynar-relay/notes.json`, outside the Hugging Face cache, so Hugging
+Face tools never see them. Notes stay on the Mac that wrote them; they don't
+travel with the model.
+
 ## Safety
 
 - A copy is written to `<model>.partial` and compared file-by-file with the
