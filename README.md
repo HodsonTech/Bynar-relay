@@ -66,7 +66,7 @@ Every transfer asks for confirmation and checks free space first.
 
 ## Notes
 
-Press `n` on a model to add a short note, such as `new, lightweight, MoE, 145 tok/s`.
+Press `n` on a model to open a note editor over the pane, for a short note such as `new, lightweight, MoE, 145 tok/s`. Press F2 to save or Esc to cancel.
 The note shows after the model name. Notes are saved to
 `~/.config/bynar-relay/notes.json`, outside the Hugging Face cache, so Hugging
 Face tools never see them. Notes stay on the Mac that wrote them; they don't

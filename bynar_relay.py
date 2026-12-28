@@ -24,6 +24,7 @@ import json
 import os
 import shutil
 import sys
+import textwrap
 from pathlib import Path
 
 try:
@@ -552,6 +553,45 @@ class App:
         for pane in self.panes:
             pane.refresh()
 
+    def _note_popup(self, repo_id, text):
+        """Draw the note editor as a box centred in the active pane."""
+        h, w = self.scr.getmaxyx()
+        half = w // 2
+        x0, x1 = (0, half - 1) if self.active == 0 else (half, w - 1)
+        pane_w = x1 - x0 + 1
+        pw = min(pane_w - 4, 60)
+        ph = min(max(h - 8, 6), 14)
+        px = x0 + (pane_w - pw) // 2
+        py = max((h - ph) // 2, 1)
+        fill = curses.color_pair(P_TEXT)
+        border = curses.color_pair(P_BORDER) | curses.A_BOLD
+        for y in range(py, py + ph):
+            self._put(y, px, " " * pw, pw, fill)
+        self._put(py, px, "\u2554" + "\u2550" * (pw - 2) + "\u2557", pw, border)
+        for y in range(py + 1, py + ph - 1):
+            self._put(y, px, "\u2551", 1, border)
+            self._put(y, px + pw - 1, "\u2551", 1, border)
+        self._put(py + ph - 1, px, "\u255a" + "\u2550" * (pw - 2) + "\u255d", pw, border)
+        title = f" Note: {repo_id} "[:max(pw - 4, 0)]
+        self._put(py, px + 2, title, len(title), curses.color_pair(P_HEAD) | curses.A_BOLD)
+        inner_w = max(pw - 4, 1)
+        lines = []
+        for logical in text.split("\n"):
+            lines.extend(textwrap.wrap(logical, inner_w, drop_whitespace=False,
+                                       break_on_hyphens=False) or [""])
+        rows = max(ph - 4, 1)
+        visible = lines[-rows:]
+        for k, ln in enumerate(visible):
+            self._put(py + 1 + k, px + 2, ln, inner_w, fill)
+        hint = "Enter newline   F2 save   Esc cancel"
+        self._put(py + ph - 2, px + 2, hint[:inner_w], inner_w, fill)
+        try:
+            curses.curs_set(1)
+            self.scr.move(py + 1 + len(visible) - 1, min(px + 2 + len(visible[-1]), px + pw - 3))
+        except curses.error:
+            pass
+        self.scr.refresh()
+
     def edit_note(self):
         p = self.cur
         row = p.current()
@@ -560,13 +600,31 @@ class App:
         if repo is None:
             self.message = "Move the cursor onto a model to add a note."
             return
-        existing = NOTES.get(repo.repo_id, "")
-        answer = self.prompt(f"Note for {repo.repo_id} (blank clears):", "", initial=existing)
-        if answer is None:
-            self.message = "Cancelled."
-            return
-        if answer:
-            NOTES[repo.repo_id] = answer
+        text = NOTES.get(repo.repo_id, "")
+        try:
+            while True:
+                self.draw()
+                self._note_popup(repo.repo_id, text)
+                ch = self.scr.getch()
+                if ch == 27:
+                    self.message = "Note unchanged."
+                    return
+                if ch == curses.KEY_F2:
+                    break
+                if ch in (10, 13, curses.KEY_ENTER):
+                    text += "\n"
+                elif ch in (curses.KEY_BACKSPACE, 127, 8):
+                    text = text[:-1]
+                elif 32 <= ch < 127:
+                    text += chr(ch)
+        finally:
+            try:
+                curses.curs_set(0)
+            except curses.error:
+                pass
+        text = text.strip()
+        if text:
+            NOTES[repo.repo_id] = text
             self.message = f"Note saved for {repo.repo_id}."
         else:
             NOTES.pop(repo.repo_id, None)
