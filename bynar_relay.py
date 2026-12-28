@@ -635,12 +635,8 @@ class App:
         if not self.confirm(f"DELETE {len(chosen)} model(s), {human(size)}, from {p.label}?"):
             self.message = "Delete cancelled."
             return
-        if len(chosen) == 1:
-            required = names[0]
-            typed = self.prompt(f"Type {required} to confirm:", "")
-        else:
-            required = f"DELETE {len(chosen)}"
-            typed = self.prompt(f"Type {required} to confirm:", "")
+        required = "DELETE"
+        typed = self.prompt("Type DELETE (all caps) to confirm:", "")
         if typed is None or typed != required:
             self.message = "Confirmation did not match. Nothing deleted."
             return
