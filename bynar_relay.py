@@ -704,8 +704,19 @@ class App:
             self._put(y, bx + bw - 1, "\u2551", 1, border)
         self._put(by + bh - 1, bx, "\u255a" + "\u2550" * (bw - 2) + "\u255d", bw, border)
         self._put(by, bx + 2, " Flag legend ", 14, curses.color_pair(P_HEAD) | curses.A_BOLD)
+        key_pairs = {"!": P_FLAG_BANG, "\u2261": P_FLAG_EQ, "G": P_FLAG_G,
+                     "M": P_FLAG_M, "S": P_FLAG_S, "N": P_FLAG_N}
         for k, s in enumerate(lines):
-            self._put(by + 1 + k, bx + 2, s, bw - 4, fill)
+            if s and s[0] in key_pairs:
+                # same colored cell as in the list
+                self._put(by + 1 + k, bx + 2, s[0], 1,
+                          curses.color_pair(key_pairs[s[0]]) | curses.A_BOLD)
+                self._put(by + 1 + k, bx + 3, s[1:], bw - 5, fill)
+            elif s and s[0] == "*":
+                self._put(by + 1 + k, bx + 2, "*", 1, curses.color_pair(P_HEAD) | curses.A_BOLD)
+                self._put(by + 1 + k, bx + 3, s[1:], bw - 5, fill)
+            else:
+                self._put(by + 1 + k, bx + 2, s, bw - 4, fill)
         self.scr.refresh()
         self.scr.getch()
 
