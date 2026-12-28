@@ -361,6 +361,34 @@ def model_format(repo):
     return ""
 
 
+FLAG_LEGEND = [
+    "!   INCOMPLETE: weight files are missing, so it can't be moved",
+    "\u2261   SAME MODEL is also in the other pane",
+    "G   GGUF format",
+    "M   MLX format (name contains mlx)",
+    "S   SAFETENSORS format (standard Hugging Face weights)",
+    "N   has a NOTE (press n to read or edit it)",
+    "*   TAGGED for copy, move or delete (Space to tag)",
+]
+
+
+def describe_flags(info, other_ids):
+    """Plain-words version of a model's flags, for the bottom line."""
+    if info is None:
+        return ""
+    words = []
+    if info["incomplete"]:
+        words.append("[INCOMPLETE]")
+    if info["repo_id"] in other_ids:
+        words.append("[SAME MODEL ON OTHER PANE]")
+    fmt = {"G": "GGUF", "M": "MLX", "S": "SAFETENSORS"}.get(info["fmt"])
+    if fmt:
+        words.append(f"[{fmt}]")
+    if NOTES.get(info["repo_id"]):
+        words.append("[NOTE]")
+    return " ".join(words)
+
+
 def repo_files(repo):
     """(path, name) for each file in the repo's main revision (or the newest)."""
     rev = repo.refs.get("main") or max(repo.revisions, key=lambda r: r.last_modified, default=None)
@@ -505,7 +533,14 @@ class App:
             free = ""
             if p.root and p.root.exists():
                 free = f"free {human(shutil.disk_usage(p.root).free)}"
-            left = p.name_of(p.rows[p.cursor][0]) if p.rows else ""
+            left = ""
+            if p.rows:
+                cur_path = p.rows[p.cursor][0]
+                left = cur_path.name if cur_path not in p.repos else p.repos[cur_path].repo_id
+                if i == self.active:
+                    words = describe_flags(p.flags.get(cur_path), other_ids)
+                    if words:
+                        left += "  " + words
             room = max(inner_w - len(free) - 2, 0)
             info = (" " + left)[:room].ljust(room) + " " + free if free else " " + left
             self._put(y1 - 1, inner_x, info[:inner_w].ljust(inner_w), inner_w,
@@ -515,7 +550,7 @@ class App:
                   curses.color_pair(P_HEAD) | curses.A_BOLD)
         # function-key bar
         keys = [("2", "Path"), ("4", "Note"), ("5", "Copy"), ("6", "Move"), ("8", "Delete"),
-                ("Spc", "Tag"), ("r", "Refresh"), ("10", "Quit")]
+                ("Spc", "Tag"), ("r", "Refresh"), ("?", "Legend"), ("10", "Quit")]
         x = 0
         for num, label in keys:
             if x >= w - 1:
@@ -651,6 +686,28 @@ class App:
         except curses.error:
             pass
         self.scr.refresh()
+
+    def show_legend(self):
+        lines = FLAG_LEGEND + ["", "Press any key to close."]
+        self.draw()
+        h, w = self.scr.getmaxyx()
+        bw = min(max(len(s) for s in lines) + 4, w - 2)
+        bh = len(lines) + 2
+        bx, by = max((w - bw) // 2, 0), max((h - bh) // 2, 0)
+        fill = curses.color_pair(P_TEXT)
+        border = curses.color_pair(P_BORDER) | curses.A_BOLD
+        for y in range(by, by + bh):
+            self._put(y, bx, " " * bw, bw, fill)
+        self._put(by, bx, "\u2554" + "\u2550" * (bw - 2) + "\u2557", bw, border)
+        for y in range(by + 1, by + bh - 1):
+            self._put(y, bx, "\u2551", 1, border)
+            self._put(y, bx + bw - 1, "\u2551", 1, border)
+        self._put(by + bh - 1, bx, "\u255a" + "\u2550" * (bw - 2) + "\u255d", bw, border)
+        self._put(by, bx + 2, " Flag legend ", 14, curses.color_pair(P_HEAD) | curses.A_BOLD)
+        for k, s in enumerate(lines):
+            self._put(by + 1 + k, bx + 2, s, bw - 4, fill)
+        self.scr.refresh()
+        self.scr.getch()
 
     def edit_note(self):
         p = self.cur
@@ -810,6 +867,8 @@ class App:
                     p.tagged.symmetric_difference_update({m})
             elif ch in (ord("n"), curses.KEY_F4):
                 self.edit_note()
+            elif ch in (ord("?"), curses.KEY_F1):
+                self.show_legend()
             elif ch in (ord("d"), curses.KEY_F8):
                 self.delete_models()
             elif ch in (curses.KEY_F2, ord("p")):

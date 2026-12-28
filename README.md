@@ -75,7 +75,7 @@ Each model row has a column of flags before its name, in this order:
 | 3 | `G` / `M` / `S` | format: GGUF, MLX (from the name), or safetensors |
 | 4 | `N` (yellow) | the model has a note |
 
-Tagged models show `*` in the first column.
+Tagged models show `*` in the first column. The bottom line spells out the selected model's flags in words, and `?` or F1 opens the full legend.
 
 ## Notes
 
