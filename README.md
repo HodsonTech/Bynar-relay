@@ -81,7 +81,7 @@ Tagged models show `*` in the first column. The bottom line spells out the selec
 
 ## Ghosts
 
-A ghost is a model folder with no weight files, usually left by an app that fetched only a config or chat template. Ghosts are flagged `!`. Press F9 (or `g`) to delete all ghosts in the active pane. It asks yes/no, then you type DELETE in all caps, like the normal delete. Ghosts on the other pane are not touched.
+A ghost is a model folder with no weight files. Ghost cleanup deletes entries that have no attached weights, and these are sometimes created just by browsing the model hub in Unsloth or similar apps, which fetch only a config or chat template. Ghosts are flagged `!`. Pressing F9 shows a popup listing them before anything is deleted. Press F9 (or `g`) to delete all ghosts in the active pane. It asks yes/no, then you type DELETE in all caps, like the normal delete. Ghosts on the other pane are not touched.
 
 ## Notes
 

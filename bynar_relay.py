@@ -655,6 +655,29 @@ class App:
         for pane in self.panes:
             pane.refresh()
 
+    def _popup_box(self, title, lines):
+        """Draw a centred box of plain text lines and wait for a key."""
+        self.draw()
+        h, w = self.scr.getmaxyx()
+        lines = lines + ["", "Press any key to continue."]
+        bw = min(max(len(s) for s in lines) + 4, w - 2)
+        bh = min(len(lines) + 2, h - 2)
+        bx, by = max((w - bw) // 2, 0), max((h - bh) // 2, 0)
+        fill = curses.color_pair(P_TEXT)
+        border = curses.color_pair(P_BORDER) | curses.A_BOLD
+        for y in range(by, by + bh):
+            self._put(y, bx, " " * bw, bw, fill)
+        self._put(by, bx, "\u2554" + "\u2550" * (bw - 2) + "\u2557", bw, border)
+        for y in range(by + 1, by + bh - 1):
+            self._put(y, bx, "\u2551", 1, border)
+            self._put(y, bx + bw - 1, "\u2551", 1, border)
+        self._put(by + bh - 1, bx, "\u255a" + "\u2550" * (bw - 2) + "\u255d", bw, border)
+        self._put(by, bx + 2, f" {title} ", len(title) + 2, curses.color_pair(P_HEAD) | curses.A_BOLD)
+        for k, s in enumerate(lines[:bh - 2]):
+            self._put(by + 1 + k, bx + 2, s, bw - 4, fill)
+        self.scr.refresh()
+        self.scr.getch()
+
     def clean_ghosts(self):
         """Delete every incomplete model (the '!' flag) in the active pane."""
         p = self.cur
@@ -664,6 +687,16 @@ class App:
             return
         names = sorted(r.repo_id for r in ghosts)
         size = sum(r.size_on_disk for r in ghosts)
+        self._popup_box(f"Ghosts in {p.label}", [
+            "Ghosts are model folders with no weight files.",
+            "They are often left behind by browsing the model hub",
+            "in Unsloth or similar apps.",
+            "",
+            *[f"  {n}" for n in names[:12]],
+            *([f"  ...and {len(names) - 12} more"] if len(names) > 12 else []),
+            "",
+            f"{len(names)} ghost(s), {human(size)} in total. Next you confirm, then type DELETE.",
+        ])
         if not self.confirm(f"DELETE {len(ghosts)} incomplete model(s), {human(size)}, from {p.label}?"):
             self.message = "Ghost cleanup cancelled."
             return
