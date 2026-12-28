@@ -25,6 +25,8 @@ import os
 import shutil
 import sys
 import textwrap
+import threading
+import time
 from pathlib import Path
 
 try:
@@ -682,15 +684,32 @@ class App:
             return
 
         dst.root.mkdir(parents=True, exist_ok=True)
-        done, failed = 0, []
-        for t in targets:
-            self.message = f"{verb} {pretty(t)} ..."
+        result = {"done": 0, "failed": []}
+        progress = {"i": 0}
+
+        def worker():
+            for i, t in enumerate(targets):
+                progress["i"] = i
+                try:
+                    transfer_model(src.root, dst.root, t.name, move)
+                    result["done"] += 1
+                except Exception as e:
+                    result["failed"].append(f"{pretty(t)}: {e}")
+
+        # Copy in a worker thread so the screen can keep animating.
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        track = ["[]..", ".[].", "..[]", ".[]."]
+        frame = 0
+        while thread.is_alive():
+            i = progress["i"]
+            self.message = (f"{verb} {i + 1}/{len(targets)} {pretty(targets[i])}  "
+                            f"{track[frame % len(track)]}  (size not reported while copying)")
             self.draw()
-            try:
-                transfer_model(src.root, dst.root, t.name, move)
-                done += 1
-            except (RuntimeError, OSError) as e:
-                failed.append(f"{pretty(t)}: {e}")
+            frame += 1
+            time.sleep(0.15)
+        thread.join()
+        done, failed = result["done"], result["failed"]
         if done:
             self.touched.add(dst.root)
         src.tagged.clear()
