@@ -561,7 +561,7 @@ class App:
                   curses.color_pair(P_HEAD) | curses.A_BOLD)
         # function-key bar
         keys = [("2", "Path"), ("4", "Note"), ("5", "Copy"), ("6", "Move"), ("8", "Delete"),
-                ("Spc", "Tag"), ("r", "Refresh"), ("?", "Legend"), ("10", "Quit")]
+                ("9", "Ghosts"), ("Spc", "Tag"), ("r", "Refresh"), ("?", "Legend"), ("10", "Quit")]
         x = 0
         for num, label in keys:
             if x >= w - 1:
@@ -651,6 +651,37 @@ class App:
             self.message = f"Deleted {len(fresh)} model(s)."
         except Exception as e:
             self.message = f"Delete failed: {e}. Nothing else was touched."
+        p.tagged.clear()
+        for pane in self.panes:
+            pane.refresh()
+
+    def clean_ghosts(self):
+        """Delete every incomplete model (the '!' flag) in the active pane."""
+        p = self.cur
+        ghosts = [r for rp, r in p.repos.items() if p.flags.get(rp, {}).get("incomplete")]
+        if not ghosts:
+            self.message = "No ghosts: every model in this pane has its weight files."
+            return
+        names = sorted(r.repo_id for r in ghosts)
+        size = sum(r.size_on_disk for r in ghosts)
+        if not self.confirm(f"DELETE {len(ghosts)} incomplete model(s), {human(size)}, from {p.label}?"):
+            self.message = "Ghost cleanup cancelled."
+            return
+        typed = self.prompt("Type DELETE (all caps) to confirm:", "")
+        if typed is None or typed != "DELETE":
+            self.message = "Confirmation did not match. Nothing deleted."
+            return
+        try:
+            info = scan_cache_dir(p.root)
+            fresh = [r for r in info.repos if r.repo_id in names]
+            hashes = [rv.commit_hash for r in fresh for rv in r.revisions]
+            if len(fresh) != len(names) or not hashes:
+                self.message = "The cache cannot read one of these models, so nothing was deleted."
+                return
+            info.delete_revisions(*hashes).execute()
+            self.message = f"Deleted {len(fresh)} ghost(s): {', '.join(names[:3])}{' ...' if len(names) > 3 else ''}"
+        except Exception as e:
+            self.message = f"Ghost cleanup failed: {e}. Nothing else was touched."
         p.tagged.clear()
         for pane in self.panes:
             pane.refresh()
@@ -889,6 +920,8 @@ class App:
                 self.show_legend()
             elif ch in (ord("d"), curses.KEY_F8):
                 self.delete_models()
+            elif ch in (ord("g"), curses.KEY_F9):
+                self.clean_ghosts()
             elif ch in (curses.KEY_F2, ord("p")):
                 self.change_path()
             elif ch in (curses.KEY_F5, ord("c")):

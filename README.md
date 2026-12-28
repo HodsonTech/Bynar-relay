@@ -58,6 +58,7 @@ Re-run the install script after you update the code. To run without installing:
 | F6 or `m` | move to the other pane (copy, verify, then delete the original) |
 | F2 or `p` | change this pane's folder |
 | F8 or `d` | delete the model (asks yes/no, then you type DELETE in all caps) |
+| F9 or `g` | clean up ghosts: delete every incomplete model (the `!` ones) in this pane, with the same confirmations |
 | `n` or F4 | add or edit a note for the model |
 | `?` or F1 | flag legend |
 | `r` | refresh |
@@ -77,6 +78,10 @@ Each model row has a column of flags before its name, in this order:
 | 4 | `N` (yellow) | the model has a note |
 
 Tagged models show `*` in the first column. The bottom line spells out the selected model's flags in words, and `?` or F1 opens the full legend.
+
+## Ghosts
+
+A ghost is a model folder with no weight files, usually left by an app that fetched only a config or chat template. Ghosts are flagged `!`. Press F9 (or `g`) to delete all ghosts in the active pane. It asks yes/no, then you type DELETE in all caps, like the normal delete. Ghosts on the other pane are not touched.
 
 ## Notes
 
