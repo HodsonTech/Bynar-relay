@@ -59,6 +59,7 @@ Re-run the install script after you update the code. To run without installing:
 | F2 or `p` | change this pane's folder |
 | F8 or `d` | delete the model (asks yes/no, then you type DELETE in all caps) |
 | `n` or F4 | add or edit a note for the model |
+| `?` or F1 | flag legend |
 | `r` | refresh |
 | `q` or F10 | quit |
 
@@ -70,7 +71,7 @@ Each model row has a column of flags before its name, in this order:
 
 | Column | Flag | Meaning |
 | --- | --- | --- |
-| 1 | `!` (red) | incomplete: weight files are missing, so it can't be moved |
+| 1 | `!` (red) | incomplete: weight files are missing or not fully downloaded, so it can't be moved |
 | 2 | `≡` (cyan) | an identical model exists in the other pane |
 | 3 | `G` / `M` / `S` | format: GGUF, MLX (from the name), or safetensors |
 | 4 | `N` (yellow) | the model has a note |
@@ -87,14 +88,27 @@ travel with the model.
 
 ## Safety
 
-- A copy is written to `<model>.partial` and compared file-by-file with the
-  source (names, sizes, symlink targets). It is renamed into place only after
-  the comparison matches.
-- A move deletes the original only after that verified copy succeeds.
+- Models with no weight files, or with missing weight files, are refused
+  and nothing is copied.
+- A copy is written to `<model>.partial`, with the real contents of every
+  blob, and compared with the source by resolved content. It is renamed into
+  place only after the comparison matches, and the Hugging Face cache must
+  then see every revision and file in the copy.
+- A move removes the original only after that verified copy succeeds, and
+  removes it through the Hugging Face cache API (the same delete that
+  `hf cache rm` uses).
 - If an identical model is already at the destination, it is skipped. If a
   *different* model with the same name is there, the transfer refuses and
   leaves it alone.
-- Symlinks are copied as symlinks, so `snapshots/` keeps pointing at `blobs/`.
+- Deleting a model needs two confirmations: yes/no, then typing `DELETE` in
+  all caps. Deleting does not remove the model's note.
+
+## Shared blob folders
+
+Some caches keep blob files in a shared `blobs/` folder at the top of the hub,
+not inside each model. Models in those caches point into it. A copy carries the
+real files, so the destination works on its own. Removing a model leaves the
+shared blob files in place, so other models that use them are unaffected.
 
 ## Hugging Face note
 
