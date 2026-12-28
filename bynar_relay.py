@@ -444,7 +444,7 @@ class App:
                 marker = ("v " if path in p.expanded else "> ") if isdir else "  "
                 tag = "*" if path in p.tagged else " "
                 size = human(p.size_of(path)) if path in p.repos else ""
-                text = f"{tag}{'  ' * depth}{marker}{p.name_of(path)}"
+                text = f"{tag}  {'  ' * depth}{marker}{p.name_of(path)}"
                 name_w = max(inner_w - 13, 1)
                 line = f"{text[:name_w]:<{name_w}} {size:>12}"[:inner_w]
                 if i == self.active and idx == p.cursor:
@@ -456,6 +456,12 @@ class App:
                 else:
                     attr = curses.color_pair(P_TEXT)
                 self._put(list_top + r, inner_x, line.ljust(inner_w), inner_w, attr)
+                repo = p.repos.get(path)
+                if repo is not None and NOTES.get(repo.repo_id):
+                    # yellow "post-it" flag: marks models that have a note
+                    flag_attr = attr if attr == curses.color_pair(P_SELECT) else (
+                        curses.color_pair(P_HEAD) | curses.A_BOLD)
+                    self._put(list_top + r, inner_x + 1, "N", 1, flag_attr)
             # info line inside the bottom of the pane
             free = ""
             if p.root and p.root.exists():
