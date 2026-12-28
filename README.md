@@ -57,6 +57,8 @@ Re-run the install script after you update the code. To run without installing:
 | F5 or `c` | copy to the other pane |
 | F6 or `m` | move to the other pane (copy, verify, then delete the original) |
 | F2 or `p` | change this pane's folder |
+| F8 or `d` | delete the model (asks yes/no, then you type its name) |
+| `n` or F4 | add or edit a note for the model |
 | `r` | refresh |
 | `q` or F10 | quit |
 

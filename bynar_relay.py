@@ -465,8 +465,8 @@ class App:
         self._put(h - 2, 0, self.message.ljust(w)[:w - 1], w - 1,
                   curses.color_pair(P_HEAD) | curses.A_BOLD)
         # function-key bar
-        keys = [("2", "Path"), ("4", "Note"), ("5", "Copy"), ("6", "Move"), ("Spc", "Tag"),
-                ("r", "Refresh"), ("10", "Quit")]
+        keys = [("2", "Path"), ("4", "Note"), ("5", "Copy"), ("6", "Move"), ("8", "Delete"),
+                ("Spc", "Tag"), ("r", "Refresh"), ("10", "Quit")]
         x = 0
         for num, label in keys:
             if x >= w - 1:
@@ -516,6 +516,41 @@ class App:
 
     def confirm(self, text):
         return (self.prompt(text + " [y/N]") or "").lower().startswith("y")
+
+    def delete_models(self):
+        p = self.cur
+        chosen = [p.repos[m] for m in p.targets() if m in p.repos]
+        if not chosen:
+            self.message = "Nothing to delete: move the cursor onto a model, or tag some."
+            return
+        names = [r.repo_id for r in chosen]
+        size = sum(r.size_on_disk for r in chosen)
+        if not self.confirm(f"DELETE {len(chosen)} model(s), {human(size)}, from {p.label}?"):
+            self.message = "Delete cancelled."
+            return
+        if len(chosen) == 1:
+            required = names[0]
+            typed = self.prompt(f"Type {required} to confirm:", "")
+        else:
+            required = f"DELETE {len(chosen)}"
+            typed = self.prompt(f"Type {required} to confirm:", "")
+        if typed is None or typed != required:
+            self.message = "Confirmation did not match. Nothing deleted."
+            return
+        try:
+            info = scan_cache_dir(p.root)
+            fresh = [r for r in info.repos if r.repo_id in names]
+            hashes = [rv.commit_hash for r in fresh for rv in r.revisions]
+            if len(fresh) != len(names) or not hashes:
+                self.message = "The cache cannot read one of these models, so nothing was deleted."
+                return
+            info.delete_revisions(*hashes).execute()
+            self.message = f"Deleted {len(fresh)} model(s)."
+        except Exception as e:
+            self.message = f"Delete failed: {e}. Nothing else was touched."
+        p.tagged.clear()
+        for pane in self.panes:
+            pane.refresh()
 
     def edit_note(self):
         p = self.cur
@@ -638,6 +673,8 @@ class App:
                     p.tagged.symmetric_difference_update({m})
             elif ch in (ord("n"), curses.KEY_F4):
                 self.edit_note()
+            elif ch in (ord("d"), curses.KEY_F8):
+                self.delete_models()
             elif ch in (curses.KEY_F2, ord("p")):
                 self.change_path()
             elif ch in (curses.KEY_F5, ord("c")):
