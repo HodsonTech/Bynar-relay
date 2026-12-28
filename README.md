@@ -1,12 +1,11 @@
 # Bynar Relay
 
+Named after the Bynars, who moved their central computer's AI to the Enterprise for safekeeping in *Star Trek: The Next Generation* ("11001001"). Like them, this keeps your models safe while they move.
+
 A two-pane, Norton Commander-style browser for Hugging Face model caches.
 The left pane is your internal hub folder, the right pane is a secondary
 folder (usually on an external drive). Browse both as trees and copy or move
 whole models between them.
-
-Named after the Bynars, who copied the Enterprise's computer in *Star Trek:
-The Next Generation* ("11001001").
 
 ## Requirements
 
