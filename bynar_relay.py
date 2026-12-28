@@ -426,7 +426,8 @@ class App:
             title = f"{p.label}: {p.root or '(no folder - press F2)'}"
             self._box(y0, x0, y1, x1, title, i == self.active)
             # column header
-            head = "Name".ljust(max(inner_w - 12, 1)) + "Size".rjust(12)
+            # rows start: tag, flag, gap, arrow, gap, then the name at column 5
+            head = ("     Name").ljust(max(inner_w - 12, 1)) + "Size".rjust(12)
             self._put(y0 + 1, inner_x, head[:inner_w], inner_w,
                       curses.color_pair(P_HEAD) | curses.A_BOLD)
             # list area
