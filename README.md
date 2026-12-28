@@ -1,5 +1,10 @@
 # Bynar Relay
 
+Bynar Relay moves open-weight AI models from one storage device to another. For
+example, from the internal SSD in your Mac to an external SSD, or back again.
+It works on whole models, not loose files: it copies each model with its
+revisions and files intact, checks the copy, and only then removes the original.
+
 Named after the Bynars, who moved their central computer's AI to the Enterprise for safekeeping in *Star Trek: The Next Generation* ("11001001"). Like them, this keeps your models safe while they move.
 
 A two-pane, Norton Commander-style browser for Hugging Face model caches.
