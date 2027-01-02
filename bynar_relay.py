@@ -223,10 +223,71 @@ def missing_weights(repo):
                    for f in rev.files if not f.blob_path.exists()})
 
 
+def shared_blobs_of(src_hub, repo):
+    """Files in the hub's shared blob store that this model uses:
+    {real path in the store: the model's own blob name}. The model's blobs/
+    folder holds symlinks into the store, and a copy names its files that way."""
+    store = Path(os.path.realpath(src_hub / "blobs"))
+    out = {}
+    for rv in repo.revisions:
+        for f in rv.files:
+            real = Path(os.path.realpath(f.blob_path))
+            if real.is_file() and real.is_relative_to(store):
+                out[real] = f.blob_path.name
+    return out
+
+
+def referenced_blobs(hub):
+    """Every real blob path that some model in this hub still points to."""
+    used = set()
+    for r in scan_cache_dir(hub).repos:
+        for rv in r.revisions:
+            for f in rv.files:
+                used.add(Path(os.path.realpath(f.blob_path)))
+    return used
+
+
+def same_bytes(a, b):
+    """True if files a and b hold identical bytes (full read, no shortcuts)."""
+    if os.path.getsize(a) != os.path.getsize(b):
+        return False
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        while True:
+            ca, cb = fa.read(8 << 20), fb.read(8 << 20)
+            if ca != cb:
+                return False
+            if not ca:
+                return True
+
+
+def delete_models_fully(hub, repos):
+    """Remove whole models from a hub: their snapshots, unshared blobs, the
+    model folder itself, and every shared blob file they used (with its .refs
+    record) that no other model in the hub still uses."""
+    shared = {}
+    for r in repos:
+        shared.update(shared_blobs_of(hub, r))
+    hashes = [rv.commit_hash for r in repos for rv in r.revisions]
+    scan_cache_dir(hub).delete_revisions(*hashes).execute()
+    for r in repos:
+        folder = Path(r.repo_path)
+        if folder.exists():
+            shutil.rmtree(folder)
+    still = referenced_blobs(hub)
+    for real in shared:
+        if real in still:
+            continue
+        for path in (real, real.with_name(real.name + ".refs")):
+            if path.exists():
+                path.unlink()
+
+
 def transfer_model(src_hub, dst_hub, name, move):
     """Copy one whole model, using the Hugging Face cache as the authority.
-    Refuses incomplete models; removes the original only after the cache
-    confirms a complete copy; removes it through the cache's own delete."""
+    Refuses incomplete models. For a move, the original is removed only after
+    the destination is confirmed byte-for-byte: first through the cache's own
+    delete (model folder and its unshared blobs), then the shared blob files
+    this model alone used, with their .refs records. Nothing is left behind."""
     repo = cache_repo(src_hub, name)
     if repo is None:
         raise RuntimeError("the Hugging Face cache cannot read this model (files missing?); nothing copied")
@@ -236,13 +297,23 @@ def transfer_model(src_hub, dst_hub, name, move):
     if gone:
         raise RuntimeError(f"{len(gone)} file(s) missing on the source (e.g. {gone[0]}); nothing copied")
     hashes = {rv.commit_hash for rv in repo.revisions}
+    shared = shared_blobs_of(src_hub, repo)
     result = copy_verified(Path(repo.repo_path), dst_hub)
     copied = cache_repo(dst_hub, name)
     if (copied is None or missing_weights(copied)
             or {rv.commit_hash for rv in copied.revisions} != hashes):
         raise RuntimeError("the cache does not see a complete copy at the destination; original kept")
-    if move:
-        scan_cache_dir(src_hub).delete_revisions(*hashes).execute()
+    if not move:
+        return result
+
+    # Byte-compare every shared blob against the destination's materialized copy
+    # before anything on the source is removed.
+    dst_blobs = dst_hub / name / "blobs"
+    for real, blob in shared.items():
+        if not same_bytes(real, dst_blobs / blob):
+            raise RuntimeError(f"{blob}: destination copy differs from the source; original kept")
+
+    delete_models_fully(src_hub, [repo])
     return result
 
 
@@ -647,7 +718,7 @@ class App:
             if len(fresh) != len(names) or not hashes:
                 self.message = "The cache cannot read one of these models, so nothing was deleted."
                 return
-            info.delete_revisions(*hashes).execute()
+            delete_models_fully(p.root, fresh)
             self.message = f"Deleted {len(fresh)} model(s)."
         except Exception as e:
             self.message = f"Delete failed: {e}. Nothing else was touched."
@@ -711,7 +782,7 @@ class App:
             if len(fresh) != len(names) or not hashes:
                 self.message = "The cache cannot read one of these models, so nothing was deleted."
                 return
-            info.delete_revisions(*hashes).execute()
+            delete_models_fully(p.root, fresh)
             self.message = f"Deleted {len(fresh)} ghost(s): {', '.join(names[:3])}{' ...' if len(names) > 3 else ''}"
         except Exception as e:
             self.message = f"Ghost cleanup failed: {e}. Nothing else was touched."

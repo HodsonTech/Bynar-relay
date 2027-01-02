@@ -57,9 +57,9 @@ Re-run the install script after you update the code. To run without installing:
 | Tab | switch panes |
 | Space | tag a model (tagged models are used instead of the cursor's model) |
 | F5 or `c` | copy to the other pane |
-| F6 or `m` | move to the other pane (copy, verify, then delete the original) |
+| F6 or `m` | move to the other pane (copy, verify byte for byte, then remove the original and everything it leaves in the cache) |
 | F2 or `p` | change this pane's folder |
-| F8 or `d` | delete the model (asks yes/no, then you type DELETE in all caps) |
+| F8 or `d` | delete the model and the shared blobs only it used (asks yes/no, then you type DELETE in all caps) |
 | F9 or `g` | clean up ghosts: delete every incomplete model (the `!` ones) in this pane, with the same confirmations |
 | `n` or F4 | add or edit a note for the model |
 | `?` or F1 | flag legend |
@@ -101,21 +101,28 @@ travel with the model.
   blob, and compared with the source by resolved content. It is renamed into
   place only after the comparison matches, and the Hugging Face cache must
   then see every revision and file in the copy.
-- A move removes the original only after that verified copy succeeds, and
-  removes it through the Hugging Face cache API (the same delete that
-  `hf cache rm` uses).
+- A move removes the original only after that verified copy succeeds. Each
+  shared blob is compared byte for byte with the copy first. Removal then goes
+  through the Hugging Face cache API, followed by the model folder and every
+  shared blob file (with its `.refs` record) that no other model still uses.
+  Nothing of the moved model is left on the source.
 - If an identical model is already at the destination, it is skipped. If a
   *different* model with the same name is there, the transfer refuses and
   leaves it alone.
 - Deleting a model needs two confirmations: yes/no, then typing `DELETE` in
-  all caps. Deleting does not remove the model's note.
+  all caps. Delete and ghost cleanup use the same removal as a move, so they
+  also remove shared blobs only that model used. Deleting does not remove the
+  model's note.
 
 ## Shared blob folders
 
 Some caches keep blob files in a shared `blobs/` folder at the top of the hub,
 not inside each model. Models in those caches point into it. A copy carries the
-real files, so the destination works on its own. Removing a model leaves the
-shared blob files in place, so other models that use them are unaffected.
+real files, so the destination works on its own. A move or delete removes the
+model folder and every shared blob file (with its `.refs` record) that only
+that model used. Shared blobs that another model still uses stay, so that
+model is unaffected. For a move, each shared blob is compared byte for byte
+with the copy before anything is removed.
 
 ## Hugging Face note
 
